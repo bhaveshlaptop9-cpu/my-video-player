@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pro Video Player</title>
+
+<script src="https://vjs.zencdn.net/7.20.3/video.min.js"></script>
+<link href="https://vjs.zencdn.net/7.20.3/video-js.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+* {
+  box-sizing: border-box;
+  font-family: Inter, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.player-card {
+  width: 100%;
+  max-width: 820px;
+  padding: 20px;
+  background: rgba(255,255,255,0.08);
+  backdrop-filter: blur(12px);
+  border-radius: 16px;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+input, select, button {
+  padding: 12px;
+  border-radius: 10px;
+  border: none;
+  font-size: 14px;
+}
+
+input { flex: 1; }
+
+button {
+  background: linear-gradient(135deg,#00c6ff,#0072ff);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.video-wrapper {
+  position: relative;
+}
+
+.video-js {
+  width: 100%;
+  height: 380px;
+  border-radius: 12px;
+  transition: filter 0.2s ease;
+}
+
+/* 🔒 Touch Lock Overlay */
+.lock-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+}
+
+.lock-overlay button {
+  font-size: 22px;
+  padding: 16px 22px;
+  border-radius: 50px;
+}
+
+@media (max-width:600px){
+  .video-js { height: 220px; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="player-card">
+
+  <div class="controls">
+    <input id="urlInput" placeholder="Base video URL (video)">
+    
+    <select id="quality">
+      <option value="1080">1080p</option>
+      <option value="720">720p</option>
+      <option value="480">480p</option>
+      <option value="360">360p</option>
+    </select>
+
+    <select id="speed">
+      <option value="0.5">0.5×</option>
+      <option value="0.75">0.75×</option>
+      <option value="1" selected>1×</option>
+      <option value="1.25">1.25×</option>
+      <option value="1.5">1.5×</option>
+      <option value="2">2×</option>
+    </select>
+
+    <input type="file" id="subtitleInput" accept=".vtt,.srt">
+
+    <button onclick="loadVideo()">Play</button>
+    <button onclick="toggleLock()">🔒 Lock</button>
+    
+    <!-- Brightness Slider -->
+    <input type="range" id="brightness" min="50" max="150" value="100">
+  </div>
+
+  <div class="video-wrapper">
+    <video
+      id="player"
+      class="video-js vjs-default-skin"
+      controls
+      preload="auto">
+    </video>
+
+    <div class="lock-overlay" id="lockOverlay">
+      <button onclick="toggleLock()">🔓 Unlock</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const player = videojs('player');
+const overlay = document.getElementById('lockOverlay');
+
+let locked = false;
+
+/* 🔍 Detect video type */
+function detectType(url) {
+  if (url.endsWith('.m3u8')) return 'application/x-mpegURL';
+  if (url.endsWith('.mpd')) return 'application/dash+xml';
+  if (url.endsWith('.webm')) return 'video/webm';
+  return 'video/mp4';
+}
+
+/* ▶️ Load Video */
+function loadVideo() {
+  const base = urlInput.value.trim();
+  if (!base) return;
+
+  const q = quality.value;
+  let src = base;
+  let type = detectType(base);
+
+  if (!base.match(/\.(m3u8|mpd|webm|mp4)$/)) {
+    src = `${base}_${q}.mp4`;
+  }
+
+  player.src({ src, type });
+  player.play();
+
+  const savedSpeed = localStorage.getItem('speed');
+  if (savedSpeed) {
+    player.playbackRate(Number(savedSpeed));
+    speed.value = savedSpeed;
+  }
+
+  localStorage.setItem('quality', q);
+}
+
+/* 🎚 Playback Speed */
+speed.addEventListener('change', () => {
+  const val = Number(speed.value);
+  player.playbackRate(val);
+  localStorage.setItem('speed', val);
+});
+
+/* 📝 Subtitle Upload */
+subtitleInput.addEventListener('change', () => {
+  const file = subtitleInput.files[0];
+  if (!file) return;
+
+  const url = URL.createObjectURL(file);
+  player.addRemoteTextTrack({
+    kind: 'subtitles',
+    src: url,
+    srclang: 'en',
+    label: file.name,
+    default: true
+  }, false);
+});
+
+/* 🔒 Screen + Touch Lock */
+async function toggleLock() {
+  try {
+    if (!document.fullscreenElement) {
+      await player.el().requestFullscreen();
+    }
+
+    if (!locked) {
+      await screen.orientation?.lock('landscape');
+      lockTouch(true);
+      locked = true;
+    } else {
+      screen.orientation?.unlock();
+      lockTouch(false);
+      locked = false;
+    }
+  } catch {
+    alert('Screen lock not supported');
+  }
+}
+
+/* 🚫 Touch Lock */
+function lockTouch(state) {
+  overlay.style.display = state ? 'flex' : 'none';
+  const controls = player.el().querySelector('.vjs-control-bar');
+  if (controls) controls.style.pointerEvents = state ? 'none' : 'auto';
+}
+
+/* ♻ Restore last quality */
+const savedQuality = localStorage.getItem('quality');
+if (savedQuality) quality.value = savedQuality;
+
+/* 💡 Brightness Control */
+const brightnessSlider = document.getElementById('brightness');
+brightnessSlider.addEventListener('input', () => {
+  const val = brightnessSlider.value;
+  player.el().style.filter = `brightness(${val}%)`;
+});
+</script>
+
+</body>
+</html>
